@@ -250,29 +250,4 @@ To run the full system, the project expects configuration for:
 
 The backend also includes schema and migration scripts for bootstrapping the database shape used by the app.
 
-## Current Project Status
 
-CampusBookSwap is a strong graduation-project-scale full-stack application and is suitable to present as a hosted demo or portfolio project.
-
-It is important to describe it accurately:
-
-- the application includes meaningful end-to-end functionality across mobile, web admin, and backend
-- it demonstrates real engineering decisions, not only UI work
-- it is demo-ready with moderation, auth, uploads, and messaging flows in place
-- it is not yet a fully production-ready product because automated backend tests, CI pipelines, checkout completion, and deeper observability are still limited
-
-That framing is a strength, not a weakness. It shows the project is ambitious, implemented, and honest about its current maturity.
-
-## Future Improvements
-
-- add automated backend tests and CI validation pipelines
-- complete the checkout or transaction workflow
-- move chat updates from polling to real-time sockets
-- add deployment-grade monitoring and error tracking
-- tighten production environment validation and health reporting
-
-## Summary
-
-CampusBookSwap is a multi-surface full-stack platform that solves a practical student problem with a mobile product, an admin operations dashboard, and a backend designed around authentication, moderation, messaging, and media management.
-
-For a recruiter, the strongest signal here is breadth with depth: this project demonstrates product thinking, backend engineering, mobile implementation, admin tooling, security-conscious design, and iterative technical improvement in one cohesive system.

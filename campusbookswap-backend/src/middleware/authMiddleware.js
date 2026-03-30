@@ -1,65 +1,43 @@
-// src/middleware/authMiddleware.js
-import jwt from "jsonwebtoken";
+import { getAuth, requireAuth } from "@clerk/express";
+import pool from "../config/db.js";
+import { logger } from "../utils/logger.js";
 
-const JWT_SECRET = process.env.JWT_SECRET;
+const requireClerkAuth = requireAuth();
 
-if (!JWT_SECRET) {
-  throw new Error("JWT_SECRET is missing in environment variables");
-}
-
-export const authenticateToken = (req, res, next) => {
-  const authHeader = req.headers["authorization"];
-
-  if (!authHeader) {
-    return res
-      .status(401)
-      .json({ message: "No authorization header provided" });
-  }
-
-  const parts = authHeader.split(" ");
-
-  // Must be exactly: Bearer <token>
-  if (parts.length !== 2 || parts[0] !== "Bearer") {
-    return res.status(401).json({ message: "Invalid authorization format" });
-  }
-
-  const token = parts[1];
-
+const attachCurrentUser = async (req, res, next) => {
   try {
-    const decoded = jwt.verify(token, JWT_SECRET);
+    const { userId } = getAuth(req);
 
-    // Attach decoded payload (id, email, etc.)
-    req.user = decoded;
+    if (!userId) {
+      return res.status(401).json({ message: "Unauthorized" });
+    }
 
+    const result = await pool.query(
+      `SELECT id, clerk_user_id, username, email, role, is_active, avatar_url, bio,
+              notifications, private_profile, language, created_at
+       FROM users
+       WHERE clerk_user_id = $1
+       LIMIT 1`,
+      [userId],
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(401).json({
+        message: "Authenticated user is not synced yet. Try again shortly.",
+        code: "USER_NOT_SYNCED",
+      });
+    }
+
+    req.user = result.rows[0];
     next();
-  } catch (err) {
-    return res.status(401).json({ message: "Invalid or expired token" });
+  } catch (error) {
+    logger.error("Clerk auth lookup failed", error);
+    res.status(500).json({ message: "Failed to authenticate user" });
   }
 };
 
-// // src/middleware/authMiddleware.js
-// import jwt from "jsonwebtoken";
-// import dotenv from "dotenv";
+export const authenticateToken = [requireClerkAuth, attachCurrentUser];
 
-// dotenv.config();
+export const getUserId = (req) => getAuth(req).userId;
 
-// const JWT_SECRET = process.env.JWT_SECRET;
-
-// export const authenticateToken = (req, res, next) => {
-//   const authHeader = req.headers["authorization"];
-//   const token = authHeader && authHeader.split(" ")[1]; // Expect: "Bearer <token>"
-
-//   if (!token) {
-//     return res
-//       .status(401)
-//       .json({ message: "Access denied. No token provided." });
-//   }
-
-//   try {
-//     const decoded = jwt.verify(token, JWT_SECRET);
-//     req.user = decoded; // Attach user info (id, email, etc.)
-//     next();
-//   } catch (err) {
-//     res.status(403).json({ message: "Invalid or expired token." });
-//   }
-// };
+export { getAuth };

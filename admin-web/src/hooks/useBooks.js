@@ -84,5 +84,8 @@ export const useAdminBooksCount = () => {
   return useQuery({
     queryKey: ["admin-books-count"],
     queryFn: getAdminBooksCount,
+    staleTime: 1000 * 60,
+    refetchInterval: 1000 * 60,
+    refetchOnWindowFocus: false,
   });
 };

@@ -12,13 +12,26 @@ import { authorizeAdmin } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
-router.use(authenticateToken, authorizeAdmin);
-
-router.get("/users", getAllUsers);
-router.get("/users/:userId", getUserById);
-router.post("/users/create-user", createUserByAdmin);
-router.patch("/users/:userId/status", toggleUserSuspension);
-router.delete("/users/:userId", deleteUser);
-router.get("/stats/users-count", getUserCount);
+router.get("/users", authenticateToken, authorizeAdmin, getAllUsers);
+router.get("/users/:userId", authenticateToken, authorizeAdmin, getUserById);
+router.post(
+  "/users/create-user",
+  authenticateToken,
+  authorizeAdmin,
+  createUserByAdmin,
+);
+router.patch(
+  "/users/:userId/status",
+  authenticateToken,
+  authorizeAdmin,
+  toggleUserSuspension,
+);
+router.delete("/users/:userId", authenticateToken, authorizeAdmin, deleteUser);
+router.get(
+  "/stats/users-count",
+  authenticateToken,
+  authorizeAdmin,
+  getUserCount,
+);
 
 export default router;

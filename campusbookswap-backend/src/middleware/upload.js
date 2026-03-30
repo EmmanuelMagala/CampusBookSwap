@@ -1,18 +1,13 @@
 // src/middleware/upload.js
 import multer from "multer";
-import { CloudinaryStorage } from "multer-storage-cloudinary";
+import CloudinaryStorage from "multer-storage-cloudinary";
 import cloudinary from "../config/cloudinary.js";
 
 // Configure Cloudinary storage
-const storage = new CloudinaryStorage({
+const storage = CloudinaryStorage({
   cloudinary,
-  params: {
-    folder: "campusbookswap_uploads",
-    // Optionally use transformations e.g. resize
-    // format: async (req, file) => 'jpg',
-    allowed_formats: ["jpg", "png", "jpeg"],
-    // public_id can be customized here if needed
-  },
+  folder: "campusbookswap_uploads",
+  allowedFormats: ["jpg", "png", "jpeg"],
 });
 
 // File filter and limits
@@ -21,7 +16,7 @@ const fileFilter = (req, file, cb) => {
   if (!allowed.includes(file.mimetype)) {
     return cb(
       new Error("Invalid file type. Only JPG and PNG are allowed."),
-      false
+      false,
     );
   }
   cb(null, true);

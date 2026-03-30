@@ -1,7 +1,7 @@
 import axios from "axios";
 import API_BASE_URL from "../../constants/API";
-import { getToken } from "./secureStore";
-import { authStore } from "../context/authStore"; // 👈 NEW
+import { getClerkToken } from "./clerkToken";
+import { queryClient } from "./queryClient";
 
 const axiosInstance = axios.create({
   baseURL: API_BASE_URL,
@@ -11,7 +11,7 @@ const axiosInstance = axios.create({
 axiosInstance.interceptors.request.use(
   async (config) => {
     try {
-      const token = await getToken();
+      const token = await getClerkToken();
       if (token) {
         config.headers = {
           ...(config.headers || {}),
@@ -26,7 +26,6 @@ axiosInstance.interceptors.request.use(
   (err) => Promise.reject(err),
 );
 
-// 🔥 RESPONSE INTERCEPTOR (THIS IS THE KEY)
 axiosInstance.interceptors.response.use(
   (res) => res,
   (err) => {
@@ -34,7 +33,7 @@ axiosInstance.interceptors.response.use(
     const code = err?.response?.data?.code;
 
     if (status === 403 && code === "ACCOUNT_SUSPENDED") {
-      authStore.setState({ isSuspended: true });
+      queryClient.invalidateQueries({ queryKey: ["me"] });
     }
 
     console.log("API ERROR:", err?.response?.data || err.message);

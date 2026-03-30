@@ -1,11 +1,13 @@
+import { useClerk } from "@clerk/clerk-react";
 import { useNavigate } from "react-router-dom";
 
 export default function Header({ title }) {
   const navigate = useNavigate();
+  const { signOut } = useClerk();
 
-  const logout = () => {
-    localStorage.removeItem("adminToken");
-    navigate("/login", { replace: true });
+  const logout = async () => {
+    await signOut();
+    navigate("/", { replace: true });
   };
 
   return (

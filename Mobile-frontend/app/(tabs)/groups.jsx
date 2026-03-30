@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useMemo, useState } from "react";
 import {
   View,
   Text,
@@ -10,98 +10,76 @@ import {
   Alert,
   RefreshControl,
   KeyboardAvoidingView, // Added for Modal typing
-  Platform,             // Added for OS check
-  ScrollView,           // Added for Modal scrolling
+  Platform, // Added for OS check
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
-import { router, useFocusEffect } from "expo-router";
-import axios from "axios";
-import { GROUPS_API } from "../../constants/API";
-import { getToken } from "../../src/utils/secureStore";
+import { router } from "expo-router";
+import {
+  useCreateGroup,
+  useGroupsOverview,
+  useJoinGroup,
+} from "../../src/hooks/groups/useGroups";
+
+const isSuspendedError = (error) =>
+  error?.response?.status === 403 &&
+  error?.response?.data?.code === "ACCOUNT_SUSPENDED";
 
 const Groups = () => {
-  const [groups, setGroups] = useState([]); 
-  const [myGroupIds, setMyGroupIds] = useState(new Set()); 
-  const [loading, setLoading] = useState(true);
-  const [refreshing, setRefreshing] = useState(false);
-  
-  // Modal State
   const [modalVisible, setModalVisible] = useState(false);
   const [groupName, setGroupName] = useState("");
   const [groupDesc, setGroupDesc] = useState("");
-  const [creating, setCreating] = useState(false);
-  const [joiningId, setJoiningId] = useState(null); 
-
-  useFocusEffect(
-    useCallback(() => {
-      loadData();
-    }, [])
+  const [joiningId, setJoiningId] = useState(null);
+  const groupsOverviewQuery = useGroupsOverview();
+  const createGroupMutation = useCreateGroup();
+  const joinGroupMutation = useJoinGroup();
+  const groups = groupsOverviewQuery.data?.groups ?? [];
+  const myGroupIds = useMemo(
+    () =>
+      new Set(
+        (groupsOverviewQuery.data?.myGroups ?? []).map((group) => group.id),
+      ),
+    [groupsOverviewQuery.data?.myGroups],
   );
-
-  const loadData = async () => {
-    try {
-      const token = await getToken();
-      const [allGroupsRes, myGroupsRes] = await Promise.all([
-        axios.get(GROUPS_API.list, { headers: { Authorization: `Bearer ${token}` } }),
-        axios.get(GROUPS_API.myGroups, { headers: { Authorization: `Bearer ${token}` } })
-      ]);
-
-      setGroups(allGroupsRes.data);
-      const myIds = new Set(myGroupsRes.data.map(g => g.id));
-      setMyGroupIds(myIds);
-      
-    } catch (error) {
-      console.error("Error loading groups:", error);
-    } finally {
-      setLoading(false);
-      setRefreshing(false);
-    }
-  };
+  const loading = groupsOverviewQuery.isLoading;
+  const refreshing = groupsOverviewQuery.isRefetching && !loading;
+  const creating = createGroupMutation.isPending;
 
   const onRefresh = () => {
-    setRefreshing(true);
-    loadData();
+    groupsOverviewQuery.refetch();
   };
 
   const handleCreateGroup = async () => {
     if (!groupName.trim()) return;
 
-    setCreating(true);
     try {
-      const token = await getToken();
-      const response = await axios.post(
-        GROUPS_API.create,
-        { name: groupName, description: groupDesc },
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
+      await createGroupMutation.mutateAsync({
+        name: groupName,
+        description: groupDesc,
+      });
 
-      setGroups((prev) => [response.data.group, ...prev]);
-      setMyGroupIds((prev) => new Set(prev).add(response.data.group.id));
-      
       setModalVisible(false);
       setGroupName("");
       setGroupDesc("");
       Alert.alert("Success", "Group created!");
     } catch (error) {
+      if (isSuspendedError(error)) {
+        return;
+      }
+
       Alert.alert("Error", "Failed to create group");
-    } finally {
-      setCreating(false);
     }
   };
 
   const handleJoinGroup = async (group) => {
     setJoiningId(group.id);
     try {
-      const token = await getToken();
-      await axios.post(
-        GROUPS_API.join(group.id),
-        {},
-        { headers: { Authorization: `Bearer ${token}` } }
-      );
-
-      setMyGroupIds((prev) => new Set(prev).add(group.id));
+      await joinGroupMutation.mutateAsync(group.id);
     } catch (error) {
+      if (isSuspendedError(error)) {
+        return;
+      }
+
       console.error("Join error:", error);
       Alert.alert("Error", "Could not join group");
     } finally {
@@ -115,7 +93,7 @@ const Groups = () => {
       params: {
         groupId: group.id,
         groupName: group.name,
-        isGroup: "true", 
+        isGroup: "true",
       },
     });
   };
@@ -185,7 +163,11 @@ const Groups = () => {
           renderItem={renderGroupItem}
           keyExtractor={(item) => item.id.toString()}
           refreshControl={
-            <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={["#FFB730"]} />
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={["#FFB730"]}
+            />
           }
           // IMPORTANT: This adds padding at the bottom so the last item isn't cut off
           contentContainerStyle={{ paddingBottom: 100 }}
@@ -206,7 +188,7 @@ const Groups = () => {
         visible={modalVisible}
         onRequestClose={() => setModalVisible(false)}
       >
-        <KeyboardAvoidingView 
+        <KeyboardAvoidingView
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           className="flex-1 justify-center items-center bg-black/50"
         >
@@ -217,7 +199,7 @@ const Groups = () => {
                 <Ionicons name="close" size={24} color="#666" />
               </TouchableOpacity>
             </View>
-            
+
             <Text className="text-gray-600 mb-1">Name</Text>
             <TextInput
               className="border border-gray-300 rounded-lg px-3 py-2 mb-4"

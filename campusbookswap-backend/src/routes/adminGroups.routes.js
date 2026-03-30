@@ -12,12 +12,25 @@ import { authorizeAdmin } from "../middleware/adminMiddleware.js";
 
 const router = express.Router();
 
-router.use(authenticateToken, authorizeAdmin);
-
-router.get("/groups", adminGetAllGroups);
+router.get("/groups", authenticateToken, authorizeAdmin, adminGetAllGroups);
 // router.delete("/groups/:groupId", adminDeleteGroup);
-router.get("/groups/:groupId/members", adminGetGroupMembers);
-router.get("/groups/:groupId/messages", adminGetGroupMessages);
-router.get("/stats/groups-count", adminGetGroupCount);
+router.get(
+  "/groups/:groupId/members",
+  authenticateToken,
+  authorizeAdmin,
+  adminGetGroupMembers,
+);
+router.get(
+  "/groups/:groupId/messages",
+  authenticateToken,
+  authorizeAdmin,
+  adminGetGroupMessages,
+);
+router.get(
+  "/stats/groups-count",
+  authenticateToken,
+  authorizeAdmin,
+  adminGetGroupCount,
+);
 
 export default router;

@@ -1,25 +1,14 @@
-import bcrypt from "bcrypt";
 import pool from "../config/db.js";
+import cloudinary from "../config/cloudinary.js";
+import { logger } from "../utils/logger.js";
 
 // CREATE USER BY ADMIN
 export const createUserByAdmin = async (req, res) => {
-  const { username, email, password, role = "user" } = req.body;
-
-  try {
-    const hashedPassword = await bcrypt.hash(password, 10);
-
-    const result = await pool.query(
-      `INSERT INTO users (username, email, password, role)
-       VALUES ($1, $2, $3, $4)
-       RETURNING id, username, email, role`,
-      [username, email, hashedPassword, role]
-    );
-
-    res.status(201).json(result.rows[0]);
-  } catch (err) {
-    console.error("Create user error:", err);
-    res.status(500).json({ message: "Failed to create user" });
-  }
+  return res.status(409).json({
+    message:
+      "User creation is managed by Clerk. Create users through Clerk and let the webhook sync them into the database.",
+    code: "CLERK_MANAGED_USER_CREATION",
+  });
 };
 
 // GET ALL USERS
@@ -28,12 +17,12 @@ export const getAllUsers = async (req, res) => {
     const users = await pool.query(
       `SELECT id, username, email, role, is_active, created_at
        FROM users
-       ORDER BY created_at DESC`
+       ORDER BY created_at DESC`,
     );
 
     res.json(users.rows);
   } catch (err) {
-    console.error("Get users error:", err);
+    logger.error("Get users error", err);
     res.status(500).json({ message: "Failed to fetch users" });
   }
 };
@@ -46,7 +35,7 @@ export const getUserById = async (req, res) => {
     const result = await pool.query(
       `SELECT id, username, email, role, is_active, created_at
        FROM users WHERE id = $1`,
-      [userId]
+      [userId],
     );
 
     if (result.rows.length === 0) {
@@ -55,7 +44,7 @@ export const getUserById = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (err) {
-    console.error("Get user error:", err);
+    logger.error("Get user error", err);
     res.status(500).json({ message: "Failed to fetch user" });
   }
 };
@@ -71,18 +60,36 @@ export const deleteUser = async (req, res) => {
       });
     }
 
-    const result = await pool.query(
-      `DELETE FROM users WHERE id = $1 RETURNING id`,
-      [userId]
+    const userResult = await pool.query(
+      `SELECT id, cloudinary_public_id FROM users WHERE id = $1`,
+      [userId],
     );
 
-    if (result.rows.length === 0) {
+    if (userResult.rows.length === 0) {
       return res.status(404).json({ message: "User not found" });
     }
 
+    const bookImagesResult = await pool.query(
+      `SELECT cloudinary_public_id
+       FROM books
+       WHERE user_id = $1 AND cloudinary_public_id IS NOT NULL`,
+      [userId],
+    );
+
+    const cloudinaryIds = [
+      userResult.rows[0].cloudinary_public_id,
+      ...bookImagesResult.rows.map((row) => row.cloudinary_public_id),
+    ].filter(Boolean);
+
+    for (const cloudinaryId of new Set(cloudinaryIds)) {
+      await cloudinary.v2.uploader.destroy(cloudinaryId);
+    }
+
+    await pool.query(`DELETE FROM users WHERE id = $1`, [userId]);
+
     res.json({ message: "User deleted successfully" });
   } catch (err) {
-    console.error("Delete user error:", err);
+    logger.error("Delete user error", err);
     res.status(500).json({ message: "Failed to delete user" });
   }
 };
@@ -104,7 +111,7 @@ export const toggleUserSuspension = async (req, res) => {
        SET is_active = $1
        WHERE id = $2
        RETURNING id, is_active`,
-      [is_active, userId]
+      [is_active, userId],
     );
 
     if (result.rows.length === 0) {
@@ -116,7 +123,7 @@ export const toggleUserSuspension = async (req, res) => {
       user: result.rows[0],
     });
   } catch (err) {
-    console.error("Toggle user error:", err);
+    logger.error("Toggle user error", err);
     res.status(500).json({ message: "Failed to update user status" });
   }
 };
@@ -130,9 +137,8 @@ export const getUserCount = async (req, res) => {
     `);
 
     res.json(result.rows[0]);
-    console.log(result.rows[0]);
   } catch (err) {
-    console.error("Get user count error:", err);
+    logger.error("Get user count error", err);
     res.status(500).json({ message: "Failed to fetch user count" });
   }
 };

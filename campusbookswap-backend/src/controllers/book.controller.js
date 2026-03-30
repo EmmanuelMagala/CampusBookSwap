@@ -1,6 +1,8 @@
 import pool from "../config/db.js";
 import upload from "../middleware/upload.js";
 import cloudinary from "../config/cloudinary.js";
+import { getCloudinaryFileData } from "../utils/cloudinaryFile.js";
+import { logger } from "../utils/logger.js";
 
 // 1️⃣ Add a new book (with Cloudinary upload)
 export const addBook = async (req, res) => {
@@ -17,8 +19,8 @@ export const addBook = async (req, res) => {
 
     const user_id = req.user.id;
 
-    const image_url = req.file ? req.file.path : null;
-    const public_id = req.file ? req.file.filename : null;
+    const { url: image_url, publicId: cloudinary_public_id } =
+      getCloudinaryFileData(req.file);
 
     const query = `
       INSERT INTO books (
@@ -31,7 +33,7 @@ export const addBook = async (req, res) => {
         category,
         publication_year,
         image_url,
-        public_id
+        cloudinary_public_id
       )
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
       RETURNING *;
@@ -47,7 +49,7 @@ export const addBook = async (req, res) => {
       category,
       publication_year || null, // safe fallback
       image_url,
-      public_id,
+      cloudinary_public_id,
     ];
 
     const result = await pool.query(query, values);
@@ -57,7 +59,7 @@ export const addBook = async (req, res) => {
       book: result.rows[0],
     });
   } catch (error) {
-    console.error("Error adding book:", error);
+    logger.error("Error adding book", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -93,7 +95,6 @@ export const addBook = async (req, res) => {
 //       .status(201)
 //       .json({ message: "Book added successfully", book: result.rows[0] });
 //   } catch (error) {
-//     console.error("Error adding book:", error);
 //     res.status(500).json({ message: "Server error" });
 //   }
 // };
@@ -102,11 +103,11 @@ export const addBook = async (req, res) => {
 export const getAllBooks = async (req, res) => {
   try {
     const result = await pool.query(
-      "SELECT * FROM books ORDER BY created_at DESC;"
+      "SELECT * FROM books ORDER BY created_at DESC;",
     );
     res.status(200).json(result.rows);
   } catch (error) {
-    console.error("Error fetching books:", error);
+    logger.error("Error fetching books", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -115,14 +116,13 @@ export const getAllBooks = async (req, res) => {
 export const getUserBooks = async (req, res) => {
   try {
     const user_id = req.user.id;
-    console.log(req.user);
     const result = await pool.query(
       "SELECT * FROM books WHERE user_id = $1 ORDER BY created_at DESC;",
-      [user_id]
+      [user_id],
     );
     res.status(200).json(result.rows);
   } catch (error) {
-    console.error("Error fetching user books:", error);
+    logger.error("Error fetching user books", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -148,7 +148,7 @@ export const updateBook = async (req, res) => {
     // 1. Check ownership
     const existing = await pool.query(
       "SELECT * FROM books WHERE id = $1 AND user_id = $2;",
-      [id, user_id]
+      [id, user_id],
     );
 
     if (existing.rows.length === 0) {
@@ -158,15 +158,17 @@ export const updateBook = async (req, res) => {
     }
 
     let image_url = existing.rows[0].image_url;
-    let public_id = existing.rows[0].public_id;
+    let cloudinary_public_id = existing.rows[0].cloudinary_public_id;
 
     // 2. Handle Image Update
     if (req.file) {
-      if (public_id) {
-        await cloudinary.uploader.destroy(public_id);
+      if (cloudinary_public_id) {
+        await cloudinary.v2.uploader.destroy(cloudinary_public_id);
       }
-      image_url = req.file.path;
-      public_id = req.file.filename;
+
+      const fileData = getCloudinaryFileData(req.file);
+      image_url = fileData.url;
+      cloudinary_public_id = fileData.publicId;
     }
 
     // 3. Prepare values and handle types
@@ -188,7 +190,7 @@ export const updateBook = async (req, res) => {
         category = $6,
         publication_year = $7,
         image_url = $8,
-        public_id = $9,
+        cloudinary_public_id = $9,
         is_available = $10
       WHERE id = $11 AND user_id = $12
       RETURNING *;
@@ -203,7 +205,7 @@ export const updateBook = async (req, res) => {
       category || existing.rows[0].category,
       finalYear,
       image_url,
-      public_id,
+      cloudinary_public_id,
       finalAvailable,
       id,
       user_id,
@@ -216,7 +218,7 @@ export const updateBook = async (req, res) => {
       book: result.rows[0],
     });
   } catch (error) {
-    console.error("Error updating book:", error);
+    logger.error("Error updating book", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -230,7 +232,7 @@ export const deleteBook = async (req, res) => {
 
     const existing = await pool.query(
       "SELECT * FROM books WHERE id=$1 AND user_id=$2;",
-      [id, user_id]
+      [id, user_id],
     );
 
     if (existing.rows.length === 0) {
@@ -239,9 +241,9 @@ export const deleteBook = async (req, res) => {
         .json({ message: "You can only delete your own books" });
     }
 
-    const { public_id } = existing.rows[0];
-    if (public_id) {
-      await cloudinary.uploader.destroy(public_id);
+    const { cloudinary_public_id } = existing.rows[0];
+    if (cloudinary_public_id) {
+      await cloudinary.v2.uploader.destroy(cloudinary_public_id);
     }
 
     await pool.query("DELETE FROM books WHERE id=$1 AND user_id=$2;", [
@@ -251,7 +253,7 @@ export const deleteBook = async (req, res) => {
 
     res.status(200).json({ message: "Book deleted successfully" });
   } catch (error) {
-    console.error("Error deleting book:", error);
+    logger.error("Error deleting book", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -278,7 +280,7 @@ export const markBookExchanged = async (req, res) => {
       book: result.rows[0],
     });
   } catch (error) {
-    console.error("Error updating book:", error);
+    logger.error("Error updating book", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -305,7 +307,7 @@ export const markBookAsAvailable = async (req, res) => {
       book: result.rows[0],
     });
   } catch (error) {
-    console.error("Error updating book:", error);
+    logger.error("Error updating book", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -345,7 +347,6 @@ export const markBookAsAvailable = async (req, res) => {
 //       user_liked: userLiked,
 //     });
 //   } catch (err) {
-//     console.error("Get book details error:", err);
 //     return res.status(500).json({ message: "Server error" });
 //   }
 // };
@@ -389,13 +390,18 @@ export const getBookDetails = async (req, res) => {
       req.user?.id || null,
     ]);
 
+    const likeCount = likesRes.rows[0].likes_count;
+    const isLiked = likesRes.rows[0].user_liked || false;
+
     return res.json({
       book,
-      likes_count: likesRes.rows[0].likes_count,
-      user_liked: likesRes.rows[0].user_liked || false,
+      isLiked,
+      likeCount,
+      likes_count: likeCount,
+      user_liked: isLiked,
     });
   } catch (err) {
-    console.error("Get book details error:", err);
+    logger.error("Get book details error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -435,7 +441,6 @@ export const getBookDetails = async (req, res) => {
 //       user_liked: likesRes.rows[0].user_liked || false,
 //     });
 //   } catch (err) {
-//     console.error("Get book details error:", err);
 //     return res.status(500).json({ message: "Server error" });
 //   }
 // };
@@ -444,37 +449,50 @@ export const getBookDetails = async (req, res) => {
 export const toggleLike = async (req, res) => {
   const bookId = req.params.id;
   const userId = req.user.id;
+
   try {
-    // If exists -> remove, else add
-    const exists = await pool.query(
+    const existing = await pool.query(
       "SELECT id FROM book_likes WHERE book_id = $1 AND user_id = $2",
-      [bookId, userId]
+      [bookId, userId],
     );
 
-    if (exists.rows.length > 0) {
+    if (existing.rows.length > 0) {
       await pool.query(
         "DELETE FROM book_likes WHERE book_id = $1 AND user_id = $2",
-        [bookId, userId]
+        [bookId, userId],
       );
-      // return new count
-      const cnt = await pool.query(
+
+      const count = await pool.query(
         "SELECT COUNT(*)::int AS likes_count FROM book_likes WHERE book_id = $1",
-        [bookId]
+        [bookId],
       );
-      return res.json({ liked: false, likes_count: cnt.rows[0].likes_count });
+
+      return res.json({
+        isLiked: false,
+        likeCount: count.rows[0].likes_count,
+        liked: false,
+        likes_count: count.rows[0].likes_count,
+      });
     } else {
       await pool.query(
         "INSERT INTO book_likes (user_id, book_id) VALUES ($1, $2) RETURNING id",
-        [userId, bookId]
+        [userId, bookId],
       );
-      const cnt = await pool.query(
+
+      const count = await pool.query(
         "SELECT COUNT(*)::int AS likes_count FROM book_likes WHERE book_id = $1",
-        [bookId]
+        [bookId],
       );
-      return res.json({ liked: true, likes_count: cnt.rows[0].likes_count });
+
+      return res.json({
+        isLiked: true,
+        likeCount: count.rows[0].likes_count,
+        liked: true,
+        likes_count: count.rows[0].likes_count,
+      });
     }
   } catch (err) {
-    console.error("Toggle like error:", err);
+    logger.error("Toggle like error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -488,12 +506,12 @@ export const likeBook = async (req, res) => {
     // Insert like (if duplicate → DB will block)
     await pool.query(
       "INSERT INTO book_likes (user_id, book_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
-      [userId, bookId]
+      [userId, bookId],
     );
 
     const cnt = await pool.query(
       "SELECT COUNT(*)::int AS likes_count FROM book_likes WHERE book_id = $1",
-      [bookId]
+      [bookId],
     );
 
     return res.json({
@@ -501,33 +519,7 @@ export const likeBook = async (req, res) => {
       likes_count: cnt.rows[0].likes_count,
     });
   } catch (err) {
-    console.error("LIKE ERROR:", err);
-    return res.status(500).json({ message: "Server error" });
-  }
-};
-
-// unlikeBOOK
-export const unlikeBook = async (req, res) => {
-  const bookId = req.params.id;
-  const userId = req.user.id;
-
-  try {
-    await pool.query(
-      "DELETE FROM book_likes WHERE user_id = $1 AND book_id = $2",
-      [userId, bookId]
-    );
-
-    const cnt = await pool.query(
-      "SELECT COUNT(*)::int AS likes_count FROM book_likes WHERE book_id = $1",
-      [bookId]
-    );
-
-    return res.json({
-      liked: false,
-      likes_count: cnt.rows[0].likes_count,
-    });
-  } catch (err) {
-    console.error("UNLIKE ERROR:", err);
+    logger.error("Like book error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -546,7 +538,7 @@ export const getComments = async (req, res) => {
     const { rows } = await pool.query(q, [bookId]);
     return res.json(rows);
   } catch (err) {
-    console.error("Get comments error:", err);
+    logger.error("Get comments error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -564,7 +556,7 @@ export const addComment = async (req, res) => {
     const { rows } = await pool.query(q, [userId, bookId, content]);
     return res.status(201).json(rows[0]);
   } catch (err) {
-    console.error("Add comment error:", err);
+    logger.error("Add comment error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -577,11 +569,11 @@ export const addToCart = async (req, res) => {
     // upsert (do nothing if exists)
     await pool.query(
       `INSERT INTO carts (user_id, book_id) VALUES ($1, $2) ON CONFLICT (user_id, book_id) DO NOTHING`,
-      [userId, bookId]
+      [userId, bookId],
     );
     return res.json({ message: "Added to cart" });
   } catch (err) {
-    console.error("Add to cart error:", err);
+    logger.error("Add to cart error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -605,7 +597,7 @@ export const getCartItems = async (req, res) => {
     const { rows } = await pool.query(query, [userId]);
     return res.json(rows);
   } catch (err) {
-    console.error("Get cart error:", err);
+    logger.error("Get cart error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -626,7 +618,6 @@ export const getCartItems = async (req, res) => {
 
 //     return res.json(rows);
 //   } catch (err) {
-//     console.error("Get cart error:", err);
 //     return res.status(500).json({ message: "Server error" });
 //   }
 // };
@@ -643,7 +634,7 @@ export const removeFromCart = async (req, res) => {
 
     return res.json({ message: "Removed from cart" });
   } catch (err) {
-    console.error("Remove cart error:", err);
+    logger.error("Remove cart error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -657,7 +648,7 @@ export const clearCart = async (req, res) => {
 
     return res.json({ message: "Cart cleared" });
   } catch (err) {
-    console.error("Clear cart error:", err);
+    logger.error("Clear cart error", err);
     return res.status(500).json({ message: "Server error" });
   }
 };
@@ -682,12 +673,12 @@ export const searchBooks = async (req, res) => {
         )
       ORDER BY created_at DESC
       `,
-      [`%${q}%`]
+      [`%${q}%`],
     );
 
     res.json(rows);
   } catch (err) {
-    console.error("Search books error:", err);
+    logger.error("Search books error", err);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -714,12 +705,12 @@ export const searchUserBooks = async (req, res) => {
         )
       ORDER BY created_at DESC
       `,
-      [userId, `%${q}%`]
+      [userId, `%${q}%`],
     );
 
     res.json(rows);
   } catch (error) {
-    console.error("Search user books error:", error);
+    logger.error("Search user books error", error);
     res.status(500).json({ message: "Server error" });
   }
 };

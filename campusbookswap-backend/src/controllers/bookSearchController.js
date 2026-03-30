@@ -1,4 +1,5 @@
 import { searchBooksService } from "../services/bookSearchService.js";
+import { logger } from "../utils/logger.js";
 
 export const searchBooks = async (req, res) => {
   try {
@@ -11,7 +12,7 @@ export const searchBooks = async (req, res) => {
     const books = await searchBooksService(q);
     res.json(books);
   } catch (err) {
-    console.error(err);
+    logger.error("Search failed", err);
     res.status(500).json({ message: "Search failed" });
   }
 };

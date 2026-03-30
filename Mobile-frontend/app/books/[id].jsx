@@ -21,12 +21,10 @@ import {
   useComments,
   useAddComment,
   useAddToCart,
-  useLikeBook,
-  useUnlikeBook,
+  useToggleBookLike,
 } from "@/src/hooks/books/useBooks";
 
-import { getToken } from "@/src/utils/secureStore";
-import { jwtDecode } from "jwt-decode";
+import { getMe } from "@/src/api/authApi";
 
 export default function BookDetailsScreen() {
   const { id } = useLocalSearchParams();
@@ -37,29 +35,28 @@ export default function BookDetailsScreen() {
   const { data, isLoading, isError } = useBookDetails(bookId);
 
   // 2. Mutations
-  const likeBookMutation = useLikeBook(bookId);
-  const unlikeBookMutation = useUnlikeBook(bookId);
+  const toggleLikeMutation = useToggleBookLike(bookId);
   const commentsQ = useComments(bookId);
   const addCommentMutation = useAddComment(bookId);
   const addToCartMutation = useAddToCart(bookId);
 
   // 3. Derived State
   const details = data?.book ?? null;
-  const likesCount = data?.likes_count ?? 0;
-  const userLiked = data?.user_liked ?? false;
+  const likesCount = data?.likeCount ?? 0;
+  const userLiked = data?.isLiked ?? false;
 
   // 4. Local UI State
   const [activeTab, setActiveTab] = useState("About");
   const [commentText, setCommentText] = useState("");
   const [myUserId, setMyUserId] = useState(null); // ✅ NEW
 
-  // ✅ Get logged-in user ID (for self-chat prevention)
   useEffect(() => {
     const loadUser = async () => {
-      const token = await getToken();
-      if (token) {
-        const decoded = jwtDecode(token);
-        setMyUserId(decoded.id || decoded.userId);
+      try {
+        const user = await getMe();
+        setMyUserId(user.id);
+      } catch (_error) {
+        setMyUserId(null);
       }
     };
     loadUser();
@@ -68,8 +65,7 @@ export default function BookDetailsScreen() {
   // --- HANDLERS ---
 
   const handleToggleLike = () => {
-    if (likeBookMutation.isPending || unlikeBookMutation.isPending) return;
-    userLiked ? unlikeBookMutation.mutate() : likeBookMutation.mutate();
+    toggleLikeMutation.mutate();
   };
 
   const handleAddComment = () => {

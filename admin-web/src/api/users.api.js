@@ -11,7 +11,7 @@ export const getAllUsers = async () => {
 
 //createUserBy Admin
 export const createUserByAdmin = async (data) => {
-  const res = api.post("/admin/users/create-user", data);
+  const res = await api.post("/admin/users/create-user", data);
   return res.data;
 };
 

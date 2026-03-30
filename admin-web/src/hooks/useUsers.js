@@ -26,19 +26,12 @@ export const useCreateUserByAdmin = () => {
     mutationFn: createUserByAdmin,
 
     onSuccess: () => {
-      // 🔄 Refresh users list after adding a user
       queryClient.invalidateQueries({
-        queryKey: ["admin", "users"],
+        queryKey: ["users"],
       });
-
-      console.log("User created successfully");
     },
 
     onError: (error) => {
-      console.error(
-        "Create user error:",
-        error.response?.data || error.message
-      );
       throw error;
     },
   });
@@ -77,5 +70,7 @@ export const useAdminUsersCount = () => {
     queryKey: ["admin", "user-count"],
     queryFn: fetchUserCount,
     staleTime: 1000 * 60, // 1 minute
+    refetchInterval: 1000 * 60,
+    refetchOnWindowFocus: false,
   });
 };

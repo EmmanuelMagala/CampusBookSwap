@@ -1,5 +1,5 @@
 // app/books/my/[id].jsx
-import React, { useEffect, useState } from "react";
+import React from "react";
 import {
   View,
   Text,
@@ -18,8 +18,7 @@ import { Ionicons } from "@expo/vector-icons";
 import {
   useBookDetails,
   useDeleteBook,
-  useLikeBook,
-  useUnlikeBook,
+  useToggleBookLike,
 } from "@/src/hooks/books/useBooks";
 
 export default function MyBookDetails() {
@@ -29,21 +28,11 @@ export default function MyBookDetails() {
 
   const { data, isLoading, isError } = useBookDetails(bookId);
   const details = data?.book ?? null;
-  const likesCount = data?.likes_count ?? 0;
-  const userLiked = data?.user_liked ?? false;
+  const likesCount = data?.likeCount ?? 0;
+  const userLiked = data?.isLiked ?? false;
 
   const deleteMutation = useDeleteBook();
-  const likeMutation = useLikeBook(bookId);
-  const unlikeMutation = useUnlikeBook(bookId);
-
-  // local like state to show immediate feedback
-  const [localLiked, setLocalLiked] = useState(userLiked);
-  const [localLikesCount, setLocalLikesCount] = useState(likesCount);
-
-  useEffect(() => {
-    setLocalLiked(userLiked);
-    setLocalLikesCount(likesCount);
-  }, [userLiked, likesCount]);
+  const toggleLikeMutation = useToggleBookLike(bookId);
 
   if (isLoading) {
     return (
@@ -91,27 +80,11 @@ export default function MyBookDetails() {
   };
 
   const handleToggleLike = () => {
-    if (!localLiked) {
-      setLocalLiked(true);
-      setLocalLikesCount((p) => p + 1);
-      likeMutation.mutate(undefined, {
-        onError: () => {
-          setLocalLiked(userLiked);
-          setLocalLikesCount(likesCount);
-          Alert.alert("Error", "Failed to like book");
-        },
-      });
-    } else {
-      setLocalLiked(false);
-      setLocalLikesCount((p) => p - 1);
-      unlikeMutation.mutate(undefined, {
-        onError: () => {
-          setLocalLiked(userLiked);
-          setLocalLikesCount(likesCount);
-          Alert.alert("Error", "Failed to unlike book");
-        },
-      });
-    }
+    toggleLikeMutation.mutate(undefined, {
+      onError: () => {
+        Alert.alert("Error", "Failed to update like");
+      },
+    });
   };
 
   return (
@@ -125,14 +98,12 @@ export default function MyBookDetails() {
           My Book
         </Text>
         <View className="flex-row items-center">
-          <Text className="mr-2 text-base text-gray-600">
-            {localLikesCount}
-          </Text>
+          <Text className="mr-2 text-base text-gray-600">{likesCount}</Text>
           <TouchableOpacity onPress={handleToggleLike} className="p-2">
             <Ionicons
-              name={localLiked ? "heart" : "heart-outline"}
+              name={userLiked ? "heart" : "heart-outline"}
               size={24}
-              color={localLiked ? "#FF4D4F" : "#333"}
+              color={userLiked ? "#FF4D4F" : "#333"}
             />
           </TouchableOpacity>
         </View>

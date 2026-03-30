@@ -2,6 +2,7 @@ import express from "express";
 import {
   getProfile,
   updateProfile,
+  deleteAvatar,
   changeEmail,
   changePassword,
   updatePreferences,
@@ -16,16 +17,12 @@ router.put(
   "/profile",
   authenticateToken,
   upload.single("avatar"),
-  updateProfile
+  updateProfile,
 );
+router.delete("/avatar", authenticateToken, deleteAvatar);
 router.put("/email", authenticateToken, changeEmail);
 router.put("/password", authenticateToken, changePassword);
 router.get("/preferences", authenticateToken, getPreferences);
 router.put("/preferences", authenticateToken, updatePreferences);
 
-
 export default router;
-
-
-
-

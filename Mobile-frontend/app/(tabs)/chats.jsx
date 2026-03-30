@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from "react";
+import React, { useState } from "react";
 import {
   View,
   Text,
@@ -12,39 +12,21 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Ionicons } from "@expo/vector-icons";
 import { router } from "expo-router";
-import axios from "axios";
-import { MESSAGES_API } from "../../constants/API";
-import { getToken } from "../../src/utils/secureStore";
-
+import {
+  useConversations,
+  useVerifyUserByEmail,
+} from "../../src/hooks/messages/useMessages";
+import { formatRelativeTime } from "../../src/utils/dateTime";
 
 const Chats = () => {
-  const [conversations, setConversations] = useState([]);
-  const [loading, setLoading] = useState(true);
   const [modalVisible, setModalVisible] = useState(false);
   const [emailInput, setEmailInput] = useState("");
-  const [verifying, setVerifying] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-
-  useEffect(() => {
-    fetchConversations();
-    // Refresh conversations every 5 seconds
-    const interval = setInterval(fetchConversations, 5000);
-    return () => clearInterval(interval);
-  }, []);
-
-  const fetchConversations = async () => {
-    try {
-      const token = await getToken();
-      const response = await axios.get(MESSAGES_API.conversations, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      setConversations(response.data);
-      setLoading(false);
-    } catch (error) {
-      console.error("Error fetching conversations:", error);
-      setLoading(false);
-    }
-  };
+  const conversationsQuery = useConversations();
+  const verifyUserMutation = useVerifyUserByEmail();
+  const conversations = conversationsQuery.data ?? [];
+  const loading = conversationsQuery.isLoading;
+  const verifying = verifyUserMutation.isPending;
 
   const handleNewChat = () => {
     setModalVisible(true);
@@ -58,35 +40,24 @@ const Chats = () => {
       return;
     }
 
-    setVerifying(true);
     setErrorMessage("");
 
     try {
-      const token = await getToken();
-      const response = await axios.get(
-        MESSAGES_API.verifyUser(emailInput.trim()),
-        {
-          headers: { Authorization: `Bearer ${token}` },
-        }
-      );
+      const user = await verifyUserMutation.mutateAsync(emailInput.trim());
 
-      // Email exists - open chat window
       setModalVisible(false);
       router.push({
         pathname: "/chatWindow",
         params: {
-          userId: response.data.user.id,
-          userName: response.data.user.username,
-          userEmail: response.data.user.email,
+          userId: user.id,
+          userName: user.username,
+          userEmail: user.email,
         },
       });
     } catch (error) {
-      // Email doesn't exist - show error
       setErrorMessage(
-        error.response?.data?.message || "Username doesn't exist. Try again."
+        error.response?.data?.message || "Username doesn't exist. Try again.",
       );
-    } finally {
-      setVerifying(false);
     }
   };
 
@@ -96,8 +67,6 @@ const Chats = () => {
         ? item.last_message.substring(0, 40) + "..."
         : item.last_message
       : "No messages yet";
-
-    const timeAgo = formatTimeAgo(new Date(item.last_message_time));
 
     return (
       <TouchableOpacity
@@ -116,7 +85,9 @@ const Chats = () => {
         {/* Avatar */}
         <View className="w-14 h-14 rounded-full bg-[#FFB730] justify-center items-center mr-3">
           <Text className="text-white text-xl font-semibold">
-            {item.username ? item.username[0].toUpperCase() : item.email[0].toUpperCase()}
+            {item.username
+              ? item.username[0].toUpperCase()
+              : item.email[0].toUpperCase()}
           </Text>
         </View>
 
@@ -126,7 +97,9 @@ const Chats = () => {
             <Text className="text-base font-semibold text-gray-800">
               {item.username || item.email}
             </Text>
-            <Text className="text-xs text-gray-500">{timeAgo}</Text>
+            <Text className="text-xs text-gray-500">
+              {formatRelativeTime(item.last_message_time)}
+            </Text>
           </View>
           <Text className="text-sm text-gray-500" numberOfLines={1}>
             {item.is_sent_by_me ? "You: " : ""}
@@ -135,20 +108,6 @@ const Chats = () => {
         </View>
       </TouchableOpacity>
     );
-  };
-
-  const formatTimeAgo = (date) => {
-    const now = new Date();
-    const diffMs = now - date;
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMins / 60);
-    const diffDays = Math.floor(diffHours / 24);
-
-    if (diffMins < 1) return "Just now";
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    if (diffDays < 7) return `${diffDays}d ago`;
-    return date.toLocaleDateString();
   };
 
   return (
@@ -264,4 +223,3 @@ const Chats = () => {
 };
 
 export default Chats;
-

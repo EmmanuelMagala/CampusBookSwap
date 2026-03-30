@@ -1,4 +1,5 @@
 import pool from "../config/db.js";
+import { logger } from "../utils/logger.js";
 
 // Helper to get total available books
 export const getTotalBookCount = async () => {
@@ -91,7 +92,7 @@ export const searchBooksService = async (
 
     return result.rows;
   } catch (err) {
-    console.error("Search Service Error:", err.message);
+    logger.error("Search service error", err);
     return [];
   }
 };

@@ -1,15 +1,21 @@
 import { View } from "react-native";
 import React from "react";
-import { Tabs } from "expo-router";
+import { Tabs, Redirect } from "expo-router";
+import { useAuth } from "@clerk/clerk-expo";
 import Entypo from "@expo/vector-icons/Entypo";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 import MaterialIcons from "@expo/vector-icons/MaterialIcons";
 import Ionicons from "@expo/vector-icons/Ionicons";
 import AntDesign from "@expo/vector-icons/AntDesign";
 import FontAwesome from "@expo/vector-icons/FontAwesome";
-import ChatBot from "@/components/ChatBot";
 
 const TabsLayout = () => {
+  const { isSignedIn } = useAuth();
+
+  if (!isSignedIn) {
+    return <Redirect href="/" />;
+  }
+
   return (
     <View style={{ flex: 1 }}>
       <Tabs
@@ -78,8 +84,6 @@ const TabsLayout = () => {
           }}
         />
       </Tabs>
-
-      <ChatBot />
     </View>
   );
 };

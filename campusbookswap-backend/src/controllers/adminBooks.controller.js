@@ -1,4 +1,7 @@
 import pool from "../config/db.js";
+import cloudinary from "../config/cloudinary.js";
+import { getCloudinaryFileData } from "../utils/cloudinaryFile.js";
+import { logger } from "../utils/logger.js";
 
 /**
  * ADMIN: Add a new book
@@ -27,8 +30,9 @@ export const adminAddBook = async (req, res) => {
     }
 
     // ✅ image handling
-    const finalImageUrl = req.file ? req.file.path : image_url || null;
-    const public_id = req.file ? req.file.filename : null;
+    const fileData = getCloudinaryFileData(req.file);
+    const finalImageUrl = fileData.url || image_url || null;
+    const cloudinary_public_id = fileData.publicId;
 
     const query = `
       INSERT INTO books (
@@ -40,7 +44,7 @@ export const adminAddBook = async (req, res) => {
         condition,
         category,
         image_url,
-        public_id,
+        cloudinary_public_id,
         is_active
       )
       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
@@ -56,7 +60,7 @@ export const adminAddBook = async (req, res) => {
       condition || null,
       category || null,
       finalImageUrl,
-      public_id,
+      cloudinary_public_id,
     ];
 
     const { rows } = await pool.query(query, values);
@@ -66,7 +70,7 @@ export const adminAddBook = async (req, res) => {
       book: rows[0],
     });
   } catch (error) {
-    console.error("Admin add book error:", error);
+    logger.error("Admin add book error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -86,7 +90,7 @@ export const adminGetBookById = async (req, res) => {
       JOIN users u ON u.id = b.user_id
       WHERE b.id = $1
       `,
-      [bookId]
+      [bookId],
     );
 
     if (result.rows.length === 0) {
@@ -95,7 +99,7 @@ export const adminGetBookById = async (req, res) => {
 
     res.json(result.rows[0]);
   } catch (error) {
-    console.error("Admin get book error:", error);
+    logger.error("Admin get book error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -114,7 +118,7 @@ export const adminToggleBookStatus = async (req, res) => {
       WHERE id = $3
       RETURNING id, is_active, admin_note
       `,
-      [is_active, admin_note || null, bookId]
+      [is_active, admin_note || null, bookId],
     );
 
     if (result.rows.length === 0) {
@@ -128,7 +132,7 @@ export const adminToggleBookStatus = async (req, res) => {
       book: result.rows[0],
     });
   } catch (error) {
-    console.error("Admin toggle book error:", error);
+    logger.error("Admin toggle book error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -143,7 +147,7 @@ export const adminGetBooksCount = async (req, res) => {
 
     res.json({ total_books: result.rows[0].total_books });
   } catch (error) {
-    console.error("Admin get books count error:", error);
+    logger.error("Admin get books count error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -153,18 +157,26 @@ export const adminDeleteBook = async (req, res) => {
   const { bookId } = req.params;
 
   try {
-    const result = await pool.query(
-      "DELETE FROM books WHERE id = $1 RETURNING id",
-      [bookId]
+    const existing = await pool.query(
+      "SELECT id, cloudinary_public_id FROM books WHERE id = $1",
+      [bookId],
     );
 
-    if (result.rows.length === 0) {
+    if (existing.rows.length === 0) {
       return res.status(404).json({ message: "Book not found" });
     }
 
+    const { cloudinary_public_id } = existing.rows[0];
+
+    if (cloudinary_public_id) {
+      await cloudinary.v2.uploader.destroy(cloudinary_public_id);
+    }
+
+    await pool.query("DELETE FROM books WHERE id = $1", [bookId]);
+
     res.json({ message: "Book deleted permanently" });
   } catch (error) {
-    console.error("Admin delete book error:", error);
+    logger.error("Admin delete book error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -186,7 +198,7 @@ export const adminGetAllBooks = async (req, res) => {
 
     return res.status(200).json(rows);
   } catch (error) {
-    console.error("Admin get all books error:", error);
+    logger.error("Admin get all books error", error);
 
     return res.status(500).json({
       message: "Failed to fetch books",

@@ -1,4 +1,5 @@
 import React from "react";
+import { useAuth } from "@clerk/clerk-expo";
 import {
   View,
   Text,
@@ -8,12 +9,18 @@ import {
   Dimensions,
 } from "react-native";
 import { Image } from "expo-image";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
 
 const { width, height } = Dimensions.get("window");
 
 export default function WelcomeScreen() {
+  const { isSignedIn } = useAuth();
+
+  if (isSignedIn) {
+    return <Redirect href="/(tabs)/home" />;
+  }
+
   const handleLogin = () => {
     // Navigate to login screen
     router.push("/auth/login");

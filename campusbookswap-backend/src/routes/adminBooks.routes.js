@@ -14,26 +14,45 @@ import upload from "../middleware/upload.js"; // 👈 Cloudinary middleware
 
 const router = express.Router();
 
-// protect all admin book routes
-router.use(authenticateToken, authorizeAdmin);
-
 // 📚 books
-router.get("/books", adminGetAllBooks);
+router.get("/books", authenticateToken, authorizeAdmin, adminGetAllBooks);
 
-router.get("/books/count", adminGetBooksCount);
+router.get(
+  "/books/count",
+  authenticateToken,
+  authorizeAdmin,
+  adminGetBooksCount,
+);
 
 // ➕ admin add book
 router.post(
   "/books/addABook",
+  authenticateToken,
+  authorizeAdmin,
   upload.single("image"), // optional
-  adminAddBook
+  adminAddBook,
 );
-router.get("/books/:bookId", adminGetBookById);
+router.get(
+  "/books/:bookId",
+  authenticateToken,
+  authorizeAdmin,
+  adminGetBookById,
+);
 
 // 🔁 suspend / activate
-router.patch("/books/:bookId/status", adminToggleBookStatus);
+router.patch(
+  "/books/:bookId/status",
+  authenticateToken,
+  authorizeAdmin,
+  adminToggleBookStatus,
+);
 
 // ❌ delete
-router.delete("/books/:bookId", adminDeleteBook);
+router.delete(
+  "/books/:bookId",
+  authenticateToken,
+  authorizeAdmin,
+  adminDeleteBook,
+);
 
 export default router;

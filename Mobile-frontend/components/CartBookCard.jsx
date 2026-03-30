@@ -1,8 +1,7 @@
 import { View, Text, Image, TouchableOpacity, Alert } from "react-native";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { getToken } from "@/src/utils/secureStore";
-import { jwtDecode } from "jwt-decode";
+import { getMe } from "@/src/api/authApi";
 
 export default function CartBookCard({ book, onPress, onRemove }) {
   const router = useRouter();
@@ -11,10 +10,11 @@ export default function CartBookCard({ book, onPress, onRemove }) {
   // 🔐 Load logged-in user
   useEffect(() => {
     const loadUser = async () => {
-      const token = await getToken();
-      if (token) {
-        const decoded = jwtDecode(token);
-        setMyUserId(decoded.id || decoded.userId);
+      try {
+        const user = await getMe();
+        setMyUserId(user.id);
+      } catch (_error) {
+        setMyUserId(null);
       }
     };
     loadUser();

@@ -1,34 +1,53 @@
+import { useAuth } from "@clerk/clerk-expo";
+import { useQuery } from "@tanstack/react-query";
 import { View, Text, TouchableOpacity, Linking } from "react-native";
-import { useAuth } from "../src/context/AuthContext";
 import { usePathname } from "expo-router";
+import { getMe } from "../src/api/authApi";
+import { authStore } from "../src/context/authStore";
 
 export default function SuspendedOverlay() {
-  const { isSuspended, user } = useAuth();
   const pathname = usePathname();
+  const { isLoaded, isSignedIn } = useAuth();
+  const isSuspended = authStore((state) => state.isSuspended);
 
-  // Allow access to settings / profile
-  if (!isSuspended || pathname.includes("settings")) return null;
+  useQuery({
+    queryKey: ["me"],
+    queryFn: async () => {
+      const currentUser = await getMe();
+
+      if (currentUser && typeof currentUser.is_active === "boolean") {
+        authStore.setState({
+          isSuspended: currentUser.is_active === false,
+        });
+      }
+
+      return currentUser;
+    },
+    enabled: isLoaded && isSignedIn,
+    retry: false,
+    staleTime: 1000 * 60 * 2,
+    refetchOnMount: true,
+    refetchOnWindowFocus: false,
+    refetchInterval: false,
+    onError: () => {},
+  });
+
+  if (
+    !isLoaded ||
+    !isSignedIn ||
+    !isSuspended ||
+    pathname.includes("settings")
+  ) {
+    return null;
+  }
 
   const handleContactAdmin = () => {
-    const adminEmail = "tester1@gmail.com"; // 🔁 replace with real email
+    const adminEmail = "emmanuelmagala6+admin@gmail.com";
     const subject = "Account Suspended – Assistance Request";
-    const body = `Hello Admin,
-
-My account appears to be suspended.
-
-User details:
-Email: ${user?.email || "N/A"}
-Username: ${user?.username || "N/A"}
-
-Please assist.
-
-Thank you.`;
-
-    const mailtoUrl = `mailto:${adminEmail}?subject=${encodeURIComponent(
-      subject
-    )}&body=${encodeURIComponent(body)}`;
-
-    Linking.openURL(mailtoUrl);
+    const body = `Hello Admin,\n\nMy account has been suspended.\n\nPlease assist.\n\nThank you.`;
+    Linking.openURL(
+      `mailto:${adminEmail}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`,
+    );
   };
 
   return (

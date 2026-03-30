@@ -1,4 +1,5 @@
 import pool from "../config/db.js";
+import { logger } from "../utils/logger.js";
 
 export const adminGetAllGroups = async (req, res) => {
   try {
@@ -15,7 +16,7 @@ export const adminGetAllGroups = async (req, res) => {
 
     res.status(200).json(result.rows);
   } catch (error) {
-    console.error("Admin get all groups error:", error);
+    logger.error("Admin get all groups error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -41,7 +42,7 @@ export const adminGetGroupMembers = async (req, res) => {
 
     res.status(200).json(result.rows);
   } catch (error) {
-    console.error("Admin get group members error:", error);
+    logger.error("Admin get group members error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -71,7 +72,7 @@ export const adminGetGroupMessages = async (req, res) => {
 
     res.status(200).json(result.rows);
   } catch (error) {
-    console.error("Admin get group messages error:", error);
+    logger.error("Admin get group messages error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -100,7 +101,7 @@ export const adminGetAllGroupMessages = async (req, res) => {
 
     res.status(200).json(result.rows);
   } catch (error) {
-    console.error("Admin get all messages error:", error);
+    logger.error("Admin get all messages error", error);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -115,7 +116,7 @@ export const adminGetGroupCount = async (req, res) => {
       totalGroups: Number(result.rows[0].total_groups),
     });
   } catch (error) {
-    console.error("Admin get group count error:", error);
+    logger.error("Admin get group count error", error);
     res.status(500).json({ message: "Server error" });
   }
 };

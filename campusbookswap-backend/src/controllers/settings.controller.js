@@ -1,7 +1,7 @@
 import pool from "../config/db.js";
 import cloudinary from "../config/cloudinary.js";
-import bcrypt from "bcrypt";
-import { generateToken } from "../utils/jwt.js"; // Ensure this path is correct
+import { getCloudinaryFileData } from "../utils/cloudinaryFile.js";
+import { logger } from "../utils/logger.js";
 
 // 1. Update Profile
 export const updateProfile = async (req, res) => {
@@ -9,15 +9,21 @@ export const updateProfile = async (req, res) => {
     const userId = req.user.id;
     const { username, bio } = req.body;
     let avatar_url;
-    let public_id;
+    let cloudinary_public_id;
 
     if (req.file) {
-      const userData = await pool.query("SELECT * FROM users WHERE id=$1", [userId]);
-      if (userData.rows[0].public_id) {
-        await cloudinary.uploader.destroy(userData.rows[0].public_id);
+      const userData = await pool.query("SELECT * FROM users WHERE id=$1", [
+        userId,
+      ]);
+      if (userData.rows[0].cloudinary_public_id) {
+        await cloudinary.v2.uploader.destroy(
+          userData.rows[0].cloudinary_public_id,
+        );
       }
-      avatar_url = req.file.path;
-      public_id = req.file.filename;
+
+      const fileData = getCloudinaryFileData(req.file);
+      avatar_url = fileData.url;
+      cloudinary_public_id = fileData.publicId;
     }
 
     const result = await pool.query(
@@ -25,99 +31,98 @@ export const updateProfile = async (req, res) => {
        SET username = COALESCE($1, username),
            bio = COALESCE($2, bio),
            avatar_url = COALESCE($3, avatar_url),
-           public_id = COALESCE($4, public_id)
+           cloudinary_public_id = COALESCE($4, cloudinary_public_id)
        WHERE id = $5
        RETURNING id, username, email, avatar_url, bio;`,
-      [username, bio, avatar_url, public_id, userId]
+      [username, bio, avatar_url, cloudinary_public_id, userId],
     );
 
     res.status(200).json({ message: "Profile updated", user: result.rows[0] });
   } catch (error) {
-    console.error(error);
+    logger.error("Error updating profile", error);
+    res.status(500).json({ message: error.message });
+  }
+};
+
+export const deleteAvatar = async (req, res) => {
+  try {
+    const userId = req.user.id;
+    const result = await pool.query(
+      "SELECT avatar_url, cloudinary_public_id FROM users WHERE id = $1",
+      [userId],
+    );
+
+    if (result.rows.length === 0) {
+      return res.status(404).json({ message: "User not found" });
+    }
+
+    const { cloudinary_public_id } = result.rows[0];
+
+    if (cloudinary_public_id) {
+      await cloudinary.v2.uploader.destroy(cloudinary_public_id);
+    }
+
+    await pool.query(
+      `UPDATE users
+       SET avatar_url = NULL,
+           cloudinary_public_id = NULL
+       WHERE id = $1`,
+      [userId],
+    );
+
+    res.status(200).json({ message: "Avatar deleted successfully" });
+  } catch (error) {
+    logger.error("Error deleting avatar", error);
     res.status(500).json({ message: error.message });
   }
 };
 
 // 2. Change Email
 export const changeEmail = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { new_email } = req.body;
-
-    const result = await pool.query(
-      "UPDATE users SET email = $1 WHERE id = $2 RETURNING id, username, email;",
-      [new_email, userId]
-    );
-
-    res.status(200).json({ message: "Email updated", user: result.rows[0] });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: error.message });
-  }
+  return res.status(409).json({
+    message: "Email is managed by Clerk. Update it through Clerk.",
+    code: "CLERK_MANAGED_FIELD",
+  });
 };
 
-// 3. Change Password (FIXED)
 export const changePassword = async (req, res) => {
-  try {
-    const userId = req.user.id;
-    const { current_password, new_password } = req.body;
-
-    // Get user details
-    const result = await pool.query("SELECT * FROM users WHERE id = $1", [userId]);
-    const user = result.rows[0];
-
-    // Verify old password
-    const isMatch = await bcrypt.compare(current_password, user.password);
-    if (!isMatch) return res.status(400).json({ message: "Incorrect current password" });
-
-    // Hash new password
-    const hashed = await bcrypt.hash(new_password, 10);
-
-    // Update password in DB
-    await pool.query("UPDATE users SET password = $1 WHERE id = $2", [hashed, userId]);
-
-    // 🟢 GENERATE NEW TOKEN so user isn't logged out
-    const newToken = generateToken({
-      id: user.id,
-      email: user.email,
-      role: user.role,
-    });
-
-    res.status(200).json({ 
-      message: "Password updated successfully", 
-      token: newToken 
-    });
-  } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: error.message });
-  }
+  return res.status(409).json({
+    message: "Password is managed by Clerk. Update it through Clerk.",
+    code: "CLERK_MANAGED_FIELD",
+  });
 };
 
 // src/controllers/settings.controller.js
 
-// 4️⃣ Update preferences (Notifications & Dark Mode)
+// 4️⃣ Update preferences
 export const updatePreferences = async (req, res) => {
   try {
     const userId = req.user.id;
-    // Changed private_profile -> dark_mode
-    const { notifications, dark_mode, language } = req.body; 
+    const { notifications, dark_mode, language } = req.body;
+    const privateProfile =
+      typeof dark_mode === "boolean" ? dark_mode : undefined;
 
     const result = await pool.query(
       `UPDATE users 
        SET notifications = COALESCE($1, notifications),
-           dark_mode = COALESCE($2, dark_mode), 
+           private_profile = COALESCE($2, private_profile), 
            language = COALESCE($3, language)
        WHERE id = $4
-       RETURNING id, notifications, dark_mode, language;`,
-      [notifications, dark_mode, language, userId]
+       RETURNING id, notifications, private_profile, language;`,
+      [notifications, privateProfile, language, userId],
     );
+
+    const preferences = result.rows[0];
 
     res.status(200).json({
       message: "Preferences updated successfully",
-      preferences: result.rows[0],
+      preferences: {
+        ...preferences,
+        dark_mode: preferences.private_profile,
+      },
     });
   } catch (error) {
-    console.error("Error updating preferences:", error.message);
+    logger.error("Error updating preferences", error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -128,19 +133,24 @@ export const getPreferences = async (req, res) => {
     const userId = req.user.id;
 
     const result = await pool.query(
-      `SELECT notifications, dark_mode, language
+      `SELECT notifications, private_profile, language
        FROM users
        WHERE id = $1`,
-      [userId]
+      [userId],
     );
 
     if (result.rows.length === 0) {
       return res.status(404).json({ message: "User not found" });
     }
 
-    res.status(200).json(result.rows[0]);
+    const preferences = result.rows[0];
+
+    res.status(200).json({
+      ...preferences,
+      dark_mode: preferences.private_profile,
+    });
   } catch (error) {
-    console.error("Error fetching preferences:", error.message);
+    logger.error("Error fetching preferences", error);
     res.status(500).json({ message: error.message });
   }
 };
@@ -152,7 +162,7 @@ export const getProfile = async (req, res) => {
     // Fetch user details from the database
     const result = await pool.query(
       "SELECT id, username, email, bio, avatar_url FROM users WHERE id = $1",
-      [userId]
+      [userId],
     );
 
     if (result.rows.length === 0) {
@@ -168,8 +178,7 @@ export const getProfile = async (req, res) => {
       avatar: user.avatar_url, // Frontend expects 'avatar', DB has 'avatar_url'
     });
   } catch (error) {
-    console.error("Error fetching profile:", error);
+    logger.error("Error fetching profile", error);
     res.status(500).json({ message: "Server error" });
   }
 };
-

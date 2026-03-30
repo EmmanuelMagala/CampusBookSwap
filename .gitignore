@@ -1,9 +1,12 @@
 # Dependencies
 node_modules/
+coverage/
 
 # Expo
 .expo/
 .expo-*/
+.expo-shared/
+web-build/
 
 # Vite
 .vite/
@@ -11,10 +14,9 @@ node_modules/
 # Node
 node_modules/
 # Environment variables
-.env
-.env.local
-.env.development
-.env.production
+.env*
+!.env.example
+!**/.env.example
 
 # Logs
 npm-debug.log*
@@ -27,7 +29,13 @@ build/
 
 # OS files
 .DS_Store
+Thumbs.db
+desktop.ini
 
 # IDE files
 .vscode/
 .idea/
+
+# Runtime uploads
+uploads/
+campusbookswap-backend/uploads/

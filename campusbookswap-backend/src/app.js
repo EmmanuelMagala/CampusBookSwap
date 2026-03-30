@@ -2,10 +2,12 @@ import express from "express";
 import cors from "cors";
 import path from "path";
 import { fileURLToPath } from "url";
+import { clerkMiddleware } from "@clerk/express";
 import helmet from "helmet";
 import compression from "compression";
 import morgan from "morgan";
 import dotenv from "dotenv";
+import { logger } from "./utils/logger.js";
 
 // Routes
 import authRoutes from "./routes/auth.routes.js";
@@ -13,11 +15,12 @@ import bookRoutes from "./routes/book.routes.js";
 import groupRoutes from "./routes/groups.routes.js";
 import messageRoutes from "./routes/messages.routes.js";
 import settingsRoutes from "./routes/settings.routes.js";
-import chatbotRoutes from "./routes/chatbot.routes.js";
 import adminUsersRoutes from "./routes/adminUsers.routes.js";
 import adminBooksRoutes from "./routes/adminBooks.routes.js";
 import adminGroupRoutes from "./routes/adminGroups.routes.js";
+import webhookRoutes from "./routes/webhooks.routes.js";
 import boookSearchRoutes from "./routes/bookSearchRoutes.js"; // merged
+import { syncUser } from "./middleware/syncUser.js";
 
 dotenv.config();
 
@@ -30,12 +33,17 @@ app.use(compression());
 
 // Logging (only in development)
 if (process.env.NODE_ENV !== "production") {
-  app.use(morgan("dev"));
+  app.use(morgan("tiny"));
 }
+
+// Webhooks must receive the raw request body for signature verification.
+app.use("/api/webhooks", webhookRoutes);
 
 // Parse JSON and form data
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+app.use(clerkMiddleware());
+app.use(syncUser);
 
 // Static files
 const __filename = fileURLToPath(import.meta.url);
@@ -48,9 +56,6 @@ app.use("/api/books", bookRoutes);
 app.use("/api/groups", groupRoutes);
 app.use("/api/messages", messageRoutes);
 app.use("/api/settings", settingsRoutes);
-
-// OpenAI / Chatbot routes
-app.use("/api/chatbot", chatbotRoutes);
 app.use("/api", boookSearchRoutes);
 
 // Admin routes
@@ -65,13 +70,8 @@ app.get("/", (req, res) => {
 
 // Global error handler
 app.use((err, req, res, next) => {
-  console.error("💥 Error:", err.stack);
+  logger.error("Unhandled application error", err);
   res.status(500).json({ message: "Something went wrong on the server" });
 });
-
-const PORT = process.env.PORT || 5000;
-app.listen(PORT, "0.0.0.0", () =>
-  console.log(`✅ Server running on port ${PORT}`)
-);
 
 export default app;

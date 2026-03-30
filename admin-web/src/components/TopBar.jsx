@@ -1,13 +1,13 @@
 import { useState, useRef, useEffect } from "react";
+import { useClerk, useUser } from "@clerk/clerk-react";
 import { useNavigate } from "react-router-dom";
 
 export default function Topbar() {
   const navigate = useNavigate();
   const dropdownRef = useRef(null);
   const [open, setOpen] = useState(false);
-
-  // Get admin info from localStorage
-  const admin = JSON.parse(localStorage.getItem("adminUser"));
+  const { signOut } = useClerk();
+  const { user } = useUser();
 
   // Close dropdown when clicking outside
   useEffect(() => {
@@ -21,11 +21,19 @@ export default function Topbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const logout = () => {
-    localStorage.removeItem("adminToken");
-    localStorage.removeItem("adminUser");
-    navigate("/login", { replace: true });
+  const logout = async () => {
+    await signOut();
+    navigate("/", { replace: true });
   };
+
+  const displayName =
+    user?.username ||
+    user?.fullName ||
+    user?.firstName ||
+    user?.primaryEmailAddress?.emailAddress ||
+    "Admin";
+  const avatarUrl = user?.imageUrl || "https://i.pravatar.cc/40";
+  const email = user?.primaryEmailAddress?.emailAddress || "";
 
   return (
     <header className="flex items-center justify-between h-16 px-6 bg-white border-b">
@@ -38,11 +46,11 @@ export default function Topbar() {
           className="flex items-center gap-3 px-3 py-2 rounded hover:bg-gray-100"
         >
           <span className="text-sm font-medium text-gray-700">
-            {admin?.username || "Admin"}
+            {displayName}
           </span>
 
           <img
-            src={admin?.avatar_url || "https://i.pravatar.cc/40"}
+            src={avatarUrl}
             alt="Admin avatar"
             className="w-8 h-8 rounded-full"
           />
@@ -53,16 +61,13 @@ export default function Topbar() {
           <div className="absolute right-0 z-50 w-64 mt-2 bg-white border rounded-lg shadow-lg">
             <div className="p-4 border-b">
               <div className="flex items-center gap-3">
-                <img
-                  src={admin?.avatar_url || "https://i.pravatar.cc/40"}
-                  className="w-10 h-10 rounded-full"
-                />
+                <img src={avatarUrl} className="w-10 h-10 rounded-full" />
 
                 <div>
                   <p className="text-sm font-semibold text-gray-800">
-                    {admin?.username || "admin12"}
+                    {displayName}
                   </p>
-                  <p className="text-xs text-gray-500">{admin?.email}</p>
+                  <p className="text-xs text-gray-500">{email}</p>
                 </div>
               </div>
             </div>

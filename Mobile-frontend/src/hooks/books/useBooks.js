@@ -1,4 +1,5 @@
 // src/hooks/books/useBooks.js
+import { useRef, useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   fetchBooks,
@@ -13,8 +14,6 @@ import {
   fetchBookComments,
   postBookComment,
   addBookToCart,
-  likeBook,
-  unlikeBook,
   fetchCartItems,
   removeFromCart,
   clearCart,
@@ -25,9 +24,26 @@ import {
 // =========================================================
 // 🔑 KEY HELPER: The Single Source of Truth
 // =========================================================
-// This ensures useBookDetails, useLikeBook, and useUnlikeBook
-// ALL look at the exact same cache entry.
+// This ensures useBookDetails and the toggle mutation
+// both look at the exact same cache entry.
 const getBookKey = (bookId) => ["book", Number(bookId)];
+
+const normalizeBookDetails = (data) => {
+  if (!data) {
+    return data;
+  }
+
+  const likeCount = Number(data.likeCount ?? data.likes_count ?? 0);
+  const isLiked = Boolean(data.isLiked ?? data.user_liked ?? false);
+
+  return {
+    ...data,
+    likeCount,
+    isLiked,
+    likes_count: likeCount,
+    user_liked: isLiked,
+  };
+};
 
 // =========================================================
 // 📚 READING DATA (Queries)
@@ -51,7 +67,7 @@ export const useGetUserBooks = () =>
 export const useBookDetails = (bookId) =>
   useQuery({
     queryKey: getBookKey(bookId), // <--- Uses the shared key
-    queryFn: () => getBookDetails(bookId),
+    queryFn: async () => normalizeBookDetails(await getBookDetails(bookId)),
     enabled: !!bookId,
     staleTime: 0,
     refetchOnMount: "always",
@@ -93,174 +109,116 @@ export const useCartItems = () =>
 // ⚡ WRITING DATA (Mutations)
 // =========================================================
 
-// --- OPTIMISTIC LIKE ---
-// export const useLikeBook = (bookId) => {
-//   const qc = useQueryClient();
-//   const key = getBookKey(bookId); // <--- Uses the shared key
-
-//   return useMutation({
-//     mutationFn: () => likeBook(bookId),
-
-//     onMutate: async () => {
-//       // 1. Stop background refetches
-//       await qc.cancelQueries({ queryKey: key });
-
-//       // 2. Snapshot the previous value
-//       const previousData = qc.getQueryData(key);
-
-//       console.log("🟢 [DEBUG] Optimistic LIKE on key:", key);
-//       console.log("   Found cached data:", previousData);
-
-//       // 3. Optimistically update
-//       if (previousData) {
-//         qc.setQueryData(key, (old) => {
-//           return {
-//             ...old,
-//             // We update the specific fields inside the cached object
-//             user_liked: true,
-//             likes_count: (old.likes_count || 0) + 1,
-//           };
-//         });
-//       }
-
-//       // 4. Return context
-//       return { previousData };
-//     },
-
-//     onError: (err, _, context) => {
-//       console.error("❌ Like failed, rolling back", err);
-//       if (context?.previousData) {
-//         qc.setQueryData(key, context.previousData);
-//       }
-//     },
-
-//     onSettled: () => {
-//       qc.invalidateQueries({ queryKey: key });
-//       qc.invalidateQueries({ queryKey: ["books"] });
-//       qc.invalidateQueries({ queryKey: ["userBooks"] });
-//     },
-//   });
-// };
-
-// // --- OPTIMISTIC UNLIKE ---
-// export const useUnlikeBook = (bookId) => {
-//   const qc = useQueryClient();
-//   const key = getBookKey(bookId); // <--- Uses the shared key
-
-//   return useMutation({
-//     mutationFn: () => unlikeBook(bookId),
-
-//     onMutate: async () => {
-//       await qc.cancelQueries({ queryKey: key });
-//       const previousData = qc.getQueryData(key);
-
-//       console.log("⚪ [DEBUG] Optimistic UNLIKE on key:", key);
-
-//       if (previousData) {
-//         qc.setQueryData(key, (old) => {
-//           return {
-//             ...old,
-//             user_liked: false,
-//             likes_count: Math.max((old.likes_count || 0) - 1, 0),
-//           };
-//         });
-//       }
-
-//       return { previousData };
-//     },
-
-//     onError: (err, _, context) => {
-//       if (context?.previousData) {
-//         qc.setQueryData(key, context.previousData);
-//       }
-//     },
-
-//     onSettled: () => {
-//       qc.invalidateQueries({ queryKey: key });
-//       qc.invalidateQueries({ queryKey: ["books"] });
-//       qc.invalidateQueries({ queryKey: ["userBooks"] });
-//     },
-//   });
-// };
-
-// --- OPTIMISTIC LIKE ---
-export const useLikeBook = (bookId) => {
+// --- OPTIMISTIC TOGGLE LIKE ---
+export const useToggleBookLike = (bookId) => {
   const qc = useQueryClient();
   const key = getBookKey(bookId);
+  const queuedToggleCountRef = useRef(0);
+  const snapshotRef = useRef(undefined);
+  const latestCallbacksRef = useRef(null);
+  const isFlushingRef = useRef(false);
+  const [isTogglePending, setIsTogglePending] = useState(false);
 
-  return useMutation({
-    mutationFn: () => likeBook(bookId),
-
-    onMutate: async () => {
-      // Cancel any outgoing refetches so they don't overwrite our optimistic update
-      await qc.cancelQueries({ queryKey: key });
-
-      // Snapshot the previous value
-      const previousData = qc.getQueryData(key);
-
-      // Optimistically update the cache
-      qc.setQueryData(key, (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          user_liked: true,
-          likes_count: (old.likes_count || 0) + 1,
-        };
-      });
-
-      return { previousData };
-    },
-
-    onError: (err, _, context) => {
-      // If the API fails, roll back to the old state
-      if (context?.previousData) {
-        qc.setQueryData(key, context.previousData);
-      }
-    },
-
-    // onSettled runs whether success or error
-    onSettled: () => {
-      // ONLY invalidate after the server has finished responding
-      // This prevents the "flicker" where it jumps back to old data while the request is in flight
-      qc.invalidateQueries({ queryKey: key });
-    },
+  const mutation = useMutation({
+    mutationFn: () => toggleBookLike(bookId),
   });
-};
 
-// --- OPTIMISTIC UNLIKE ---
-export const useUnlikeBook = (bookId) => {
-  const qc = useQueryClient();
-  const key = getBookKey(bookId);
+  const applyOptimisticToggle = () => {
+    qc.setQueryData(key, (old) => {
+      if (!old) return old;
 
-  return useMutation({
-    mutationFn: () => unlikeBook(bookId),
+      const currentIsLiked = Boolean(old.isLiked ?? old.user_liked ?? false);
+      const currentLikeCount = Number(old.likeCount ?? old.likes_count ?? 0);
+      const nextIsLiked = !currentIsLiked;
+      const nextLikeCount = nextIsLiked
+        ? currentLikeCount + 1
+        : Math.max(currentLikeCount - 1, 0);
 
-    onMutate: async () => {
-      await qc.cancelQueries({ queryKey: key });
-      const previousData = qc.getQueryData(key);
+      return {
+        ...old,
+        isLiked: nextIsLiked,
+        user_liked: nextIsLiked,
+        likeCount: nextLikeCount,
+        likes_count: nextLikeCount,
+      };
+    });
+  };
 
-      qc.setQueryData(key, (old) => {
-        if (!old) return old;
-        return {
-          ...old,
-          user_liked: false,
-          likes_count: Math.max((old.likes_count || 0) - 1, 0),
-        };
-      });
+  const applyServerResponse = (serverResponse) => {
+    qc.setQueryData(key, (old) => {
+      if (!old) return old;
 
-      return { previousData };
-    },
+      const realIsLiked = Boolean(
+        serverResponse.isLiked ?? serverResponse.liked ?? false,
+      );
+      const realLikeCount = Number(
+        serverResponse.likeCount ?? serverResponse.likes_count ?? 0,
+      );
 
-    onError: (err, _, context) => {
-      if (context?.previousData) {
-        qc.setQueryData(key, context.previousData);
+      return {
+        ...old,
+        isLiked: realIsLiked,
+        user_liked: realIsLiked,
+        likeCount: realLikeCount,
+        likes_count: realLikeCount,
+      };
+    });
+  };
+
+  const flushQueuedToggles = async () => {
+    if (isFlushingRef.current) {
+      return;
+    }
+
+    isFlushingRef.current = true;
+
+    try {
+      while (queuedToggleCountRef.current > 0) {
+        queuedToggleCountRef.current -= 1;
+        const serverResponse = await mutation.mutateAsync();
+
+        if (queuedToggleCountRef.current === 0) {
+          applyServerResponse(serverResponse);
+          latestCallbacksRef.current?.onSuccess?.(serverResponse);
+        }
       }
-    },
 
-    onSettled: () => {
-      qc.invalidateQueries({ queryKey: key });
-    },
-  });
+      snapshotRef.current = undefined;
+    } catch (error) {
+      if (snapshotRef.current !== undefined) {
+        qc.setQueryData(key, snapshotRef.current);
+      }
+
+      queuedToggleCountRef.current = 0;
+      snapshotRef.current = undefined;
+      latestCallbacksRef.current?.onError?.(error);
+    } finally {
+      isFlushingRef.current = false;
+      setIsTogglePending(false);
+    }
+  };
+
+  const mutate = async (_variables, callbacks) => {
+    latestCallbacksRef.current = callbacks ?? null;
+
+    await qc.cancelQueries({ queryKey: key });
+
+    if (!isFlushingRef.current && queuedToggleCountRef.current === 0) {
+      snapshotRef.current = qc.getQueryData(key);
+    }
+
+    queuedToggleCountRef.current += 1;
+    setIsTogglePending(true);
+    applyOptimisticToggle();
+
+    void flushQueuedToggles();
+  };
+
+  return {
+    ...mutation,
+    mutate,
+    isPending: isTogglePending,
+  };
 };
 
 // --- ADD COMMENT (Optimistic) ---

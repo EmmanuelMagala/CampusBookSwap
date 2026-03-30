@@ -63,22 +63,12 @@ export const markBookAsAvailable = async (bookId) => {
 
 export const getBookDetails = async (bookId) => {
   const res = await axiosInstance.get(`/api/books/${bookId}`);
-  return res.data; // { book, likes_count, user_liked }
+  return res.data;
 };
 
 export const toggleBookLike = async (bookId) => {
   const res = await axiosInstance.post(`/api/books/${bookId}/like`);
-  return res.data; // { liked, likes_count }
-};
-
-export const likeBook = async (bookId) => {
-  const res = await axiosInstance.post(`/api/books/${bookId}/like`);
-  return res.data; // { liked: true, likes_count }
-};
-
-export const unlikeBook = async (bookId) => {
-  const res = await axiosInstance.delete(`/api/books/${bookId}/like`);
-  return res.data; // { liked: false, likes_count }
+  return res.data;
 };
 
 export const fetchBookComments = async (bookId) => {
@@ -107,7 +97,7 @@ export const fetchCartItems = async () => {
 // Remove item from cart
 export const removeFromCart = async (bookId) => {
   const res = await axiosInstance.delete(
-    `/api/books/${bookId}/remove-from-cart`
+    `/api/books/${bookId}/remove-from-cart`,
   );
   return res.data;
 };

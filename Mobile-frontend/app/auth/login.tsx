@@ -1,58 +1,151 @@
-import { router } from "expo-router";
+import { useRouter } from "expo-router";
 import React, { useState } from "react";
 import {
-  Alert,
+  ActivityIndicator,
   Pressable,
   StatusBar,
   Text,
   TextInput,
   View,
 } from "react-native";
+import { useOAuth, useSignIn } from "@clerk/clerk-expo";
+import * as WebBrowser from "expo-web-browser";
 import FontAwesome6 from "@expo/vector-icons/FontAwesome6";
+import FontAwesome from "@expo/vector-icons/FontAwesome";
+import { Eye, EyeOff } from "lucide-react-native";
 import { KeyboardAwareScrollView } from "react-native-keyboard-aware-scroll-view";
-import { useLogin } from "../../src/hooks/auth/useLogin";
+
+WebBrowser.maybeCompleteAuthSession();
+
+const OAUTH_CANCELLED_TYPES = new Set(["cancel", "dismiss"]);
 
 export default function LoginScreen() {
+  const router = useRouter();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  
-  // 1. Add state to hold the error message
   const [errorMessage, setErrorMessage] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [isPending, setIsPending] = useState(false);
+  const [oauthLoading, setOauthLoading] = useState<"google" | "apple" | null>(
+    null,
+  );
+  const { isLoaded, setActive, signIn } = useSignIn();
+  const { startOAuthFlow: startGoogleOAuth } = useOAuth({
+    strategy: "oauth_google",
+  });
+  const { startOAuthFlow: startAppleOAuth } = useOAuth({
+    strategy: "oauth_apple",
+  });
 
-  const { mutate: loginUser, isPending } = useLogin();
+  const isEmailBusy = !isLoaded || isPending || oauthLoading !== null;
+  const areOAuthButtonsDisabled =
+    !isLoaded || isPending || oauthLoading !== null;
 
-  const handleLogin = () => {
-    // Clear previous errors when attempting to login again
+  const handleLogin = async () => {
     setErrorMessage("");
 
     if (!email || !password) {
-      // You can set this to local state instead of Alert if you prefer
-      setErrorMessage("Please fill in all fields"); 
+      setErrorMessage("Please fill in all fields");
       return;
     }
 
-    loginUser(
-      { email, password },
-      {
-        onSuccess: () => {
-          router.replace("/(tabs)/home");
-        },
-        onError: (err: any) => {
-          // 2. Extract the specific message from the backend
-          // If using Axios, the message is usually in err.response.data.message
-          // If using Fetch, it might be in err.message depending on your hook setup
-          const msg = err?.response?.data?.message || err?.message || "Login failed";
-          
-          setErrorMessage(msg);
-          
-          // Optional: Keep the alert if you want double notification
-          // Alert.alert("Error", msg); 
-        },
+    if (!isLoaded) {
+      setErrorMessage("Authentication is still loading. Please try again.");
+      return;
+    }
+
+    setIsPending(true);
+
+    try {
+      const result = await signIn.create({
+        identifier: email,
+        password,
+      });
+
+      if (result.status !== "complete" || !result.createdSessionId) {
+        setErrorMessage("Login could not be completed. Please try again.");
+        return;
       }
-    );
+
+      await setActive({ session: result.createdSessionId });
+      router.replace("/(tabs)/home");
+    } catch (err: any) {
+      const msg =
+        err?.errors?.[0]?.longMessage ||
+        err?.errors?.[0]?.message ||
+        err?.message ||
+        "Login failed. Please try again.";
+      setErrorMessage(msg);
+    } finally {
+      setIsPending(false);
+    }
   };
 
-  // Helper to clear error when user types
+  const handleOAuthLogin = async (provider: "google" | "apple") => {
+    setErrorMessage("");
+    setOauthLoading(provider);
+
+    try {
+      const startOAuthFlow =
+        provider === "google" ? startGoogleOAuth : startAppleOAuth;
+      const providerLabel = provider === "google" ? "Google" : "Apple";
+
+      const {
+        authSessionResult,
+        createdSessionId,
+        setActive: activateOAuthSession,
+        signUp,
+      } = await startOAuthFlow();
+      const authSessionType = authSessionResult?.type;
+
+      if (authSessionType && OAUTH_CANCELLED_TYPES.has(authSessionType)) {
+        setErrorMessage(`${providerLabel} sign in was cancelled.`);
+        return;
+      }
+
+      if (authSessionType && authSessionType !== "success") {
+        const authSessionErrorCode =
+          authSessionResult && "errorCode" in authSessionResult
+            ? authSessionResult.errorCode
+            : null;
+        const authSessionMessage =
+          typeof authSessionErrorCode === "string" && authSessionErrorCode
+            ? authSessionErrorCode
+            : `${providerLabel} sign in could not be completed. Please try again.`;
+
+        setErrorMessage(authSessionMessage);
+        return;
+      }
+
+      if (createdSessionId && activateOAuthSession) {
+        await activateOAuthSession({ session: createdSessionId });
+        router.replace("/(tabs)/home");
+        return;
+      }
+
+      if (signUp?.status === "missing_requirements") {
+        router.push({
+          pathname: "/auth/oauth-continue",
+          params: { provider },
+        } as never);
+        return;
+      }
+
+      setErrorMessage(
+        `${providerLabel} sign in could not be completed. Please try again.`,
+      );
+    } catch (err: any) {
+      console.error(`${provider} OAuth error:`, err);
+      const msg =
+        err?.errors?.[0]?.longMessage ||
+        err?.errors?.[0]?.message ||
+        `${provider === "google" ? "Google" : "Apple"} login failed. Please try again.`;
+      setErrorMessage(msg);
+    } finally {
+      setOauthLoading(null);
+    }
+  };
+
   const handleInputChange = (setter: any, value: string) => {
     setErrorMessage("");
     setter(value);
@@ -83,14 +176,6 @@ export default function LoginScreen() {
 
         {/* FORM */}
         <View className="w-full">
-          
-          {/* 3. Display Error Message Block */}
-          {errorMessage ? (
-            <View className="p-3 mb-4 bg-red-100 border border-red-400 rounded-lg">
-              <Text className="text-center text-red-700">{errorMessage}</Text>
-            </View>
-          ) : null}
-
           {/* Email */}
           <View className="mb-5">
             <Text className="mb-2 font-medium text-gray-700">Email</Text>
@@ -100,7 +185,6 @@ export default function LoginScreen() {
               }`}
               placeholder="Enter your email"
               value={email}
-              // Clear error when user starts typing again
               onChangeText={(text) => handleInputChange(setEmail, text)}
               autoCapitalize="none"
               keyboardType="email-address"
@@ -110,35 +194,90 @@ export default function LoginScreen() {
           {/* Password */}
           <View className="mb-5">
             <Text className="mb-2 font-medium text-gray-700">Password</Text>
-            <TextInput
-              className={`px-4 py-3 text-base bg-white border rounded-xl ${
-                errorMessage ? "border-red-500" : "border-gray-300"
-              }`}
-              placeholder="Enter your password"
-              value={password}
-              // Clear error when user starts typing again
-              onChangeText={(text) => handleInputChange(setPassword, text)}
-              secureTextEntry
-              autoCapitalize="none"
-            />
+            <View className="relative">
+              <TextInput
+                className={`px-4 py-3 pr-12 text-base bg-white border rounded-xl ${
+                  errorMessage ? "border-red-500" : "border-gray-300"
+                }`}
+                placeholder="Enter your password"
+                value={password}
+                onChangeText={(text) => handleInputChange(setPassword, text)}
+                secureTextEntry={!showPassword}
+                autoCapitalize="none"
+              />
+              <Pressable
+                className="absolute right-4 top-3"
+                onPress={() => setShowPassword(!showPassword)}
+              >
+                {showPassword ? <Eye size={22} /> : <EyeOff size={22} />}
+              </Pressable>
+            </View>
           </View>
-
-          <Pressable className="self-end mb-6">
-            <Text className="text-sm font-medium text-primary">
-              Forgot Password?
-            </Text>
-          </Pressable>
 
           <Pressable
             onPress={handleLogin}
-            disabled={isPending}
+            disabled={isEmailBusy}
             className={`items-center py-4 mb-8 rounded-xl ${
-               isPending ? "bg-gray-400" : "bg-primary"
+              isEmailBusy ? "bg-gray-400" : "bg-primary"
             }`}
           >
-            <Text className="text-base font-semibold text-white">
-              {isPending ? "Signing In..." : "SIGN IN"}
+            {isEmailBusy ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <Text className="text-base font-semibold text-white">
+                SIGN IN
+              </Text>
+            )}
+          </Pressable>
+
+          {errorMessage ? (
+            <Text className="mb-6 text-sm text-center text-red-600">
+              {errorMessage}
             </Text>
+          ) : null}
+
+          <View className="flex-row items-center mb-6">
+            <View className="flex-1 h-px bg-gray-200" />
+            <Text className="mx-4 text-sm text-gray-500">or</Text>
+            <View className="flex-1 h-px bg-gray-200" />
+          </View>
+
+          <Pressable
+            onPress={() => handleOAuthLogin("google")}
+            disabled={areOAuthButtonsDisabled}
+            className={`flex-row items-center justify-center py-4 mb-4 bg-white border border-gray-300 rounded-xl ${
+              areOAuthButtonsDisabled ? "opacity-70" : "opacity-100"
+            }`}
+          >
+            {oauthLoading === "google" ? (
+              <ActivityIndicator color="#FFB730" />
+            ) : (
+              <>
+                <FontAwesome name="google" size={20} color="#111827" />
+                <Text className="ml-3 text-base font-semibold text-gray-900">
+                  Continue with Google
+                </Text>
+              </>
+            )}
+          </Pressable>
+
+          <Pressable
+            onPress={() => handleOAuthLogin("apple")}
+            disabled={areOAuthButtonsDisabled}
+            className={`flex-row items-center justify-center py-4 mb-8 bg-black rounded-xl ${
+              areOAuthButtonsDisabled ? "opacity-70" : "opacity-100"
+            }`}
+          >
+            {oauthLoading === "apple" ? (
+              <ActivityIndicator color="#FFFFFF" />
+            ) : (
+              <>
+                <FontAwesome name="apple" size={22} color="#FFFFFF" />
+                <Text className="ml-3 text-base font-semibold text-white">
+                  Continue with Apple
+                </Text>
+              </>
+            )}
           </Pressable>
 
           <View className="flex-row items-center justify-center">

@@ -45,5 +45,8 @@ export const useAdminGroupsCount = () => {
   return useQuery({
     queryKey: ["admin-groups-count"],
     queryFn: getAdminGroupsCount,
+    staleTime: 1000 * 60,
+    refetchInterval: 1000 * 60,
+    refetchOnWindowFocus: false,
   });
 };
